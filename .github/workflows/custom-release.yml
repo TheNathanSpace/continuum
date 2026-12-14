@@ -78,7 +78,7 @@ jobs:
             --stacktrace
 
   release:
-    name: Build Signed APKs & Publish Release
+    name: Build Release APKs & Publish Release
     needs: verify
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
@@ -96,21 +96,22 @@ jobs:
           if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$SIGNING_KEY_ALIAS" ] || [ -z "$SIGNING_KEY_PASSWORD" ] || [ -z "$SIGNING_STORE_PASSWORD" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
             {
-              echo "### Release skipped: signing secrets not configured yet"
+              echo "### GitHub Release publish skipped: signing secrets not configured yet"
               echo ""
-              echo "Add these 4 repository secrets under **Settings → Secrets and variables → Actions**, then re-run this workflow (or run it manually via **Actions → Custom Build & Release → Run workflow**):"
+              echo "The release APKs will still be built to verify the release pipeline, but will not be published until signing is configured."
+              echo ""
+              echo "Add these 4 repository secrets under **Settings → Secrets and variables → Actions**, then run **Actions → Custom Build & Release → Run workflow**:"
               echo "- \`SIGNING_KEYSTORE_BASE64\`"
               echo "- \`SIGNING_KEY_ALIAS\`"
               echo "- \`SIGNING_KEY_PASSWORD\`"
               echo "- \`SIGNING_STORE_PASSWORD\`"
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::Release signing secrets are not configured yet; skipping GitHub Release publish."
+            echo "::warning::Release signing secrets are not configured yet; building unsigned dry-run and skipping GitHub Release publish."
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Checkout fork (full history & tags)
-        if: steps.check_secrets.outputs.configured == 'true'
         uses: actions/checkout@v4
         with:
           path: continuum
@@ -118,14 +119,12 @@ jobs:
           fetch-depth: 0
 
       - name: Checkout shipped subreddit lists
-        if: steps.check_secrets.outputs.configured == 'true'
         uses: actions/checkout@v4
         with:
           repository: cygnusx-1-org/subreddit-lists
           path: subreddit-lists
 
       - name: Determine release version
-        if: steps.check_secrets.outputs.configured == 'true'
         id: version
         working-directory: continuum
         env:
@@ -172,14 +171,14 @@ jobs:
           echo "Planned release: tag=${RELEASE_TAG}, versionCode=${CUSTOM_VERSION_CODE} (upstream ${UPSTREAM_VERSION} / ${UPSTREAM_CODE})"
 
       - name: Set up JDK 25
-        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+        if: steps.version.outputs.skip != 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "25"
 
       - name: Install Android SDK 37
-        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+        if: steps.version.outputs.skip != 'true'
         shell: bash
         run: |
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n1)"
@@ -187,7 +186,7 @@ jobs:
           "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0"
 
       - name: Set up Gradle
-        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+        if: steps.version.outputs.skip != 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-home-cache-cleanup: true
@@ -206,8 +205,8 @@ jobs:
             "$PWD" "$SIGNING_STORE_PASSWORD" "$SIGNING_KEY_ALIAS" "$SIGNING_KEY_PASSWORD" \
             > keystore.properties
 
-      - name: Build signed release APKs
-        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+      - name: Build release APKs
+        if: steps.version.outputs.skip != 'true'
         working-directory: continuum
         run: |
           ./gradlew \
@@ -216,9 +215,11 @@ jobs:
             -PcustomVersionName="${{ steps.version.outputs.release_tag }}" \
             :app:assembleRelease --stacktrace
 
-      - name: Verify APK filenames and signatures
-        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+      - name: Verify APK filenames (and signatures when signed)
+        if: steps.version.outputs.skip != 'true'
         working-directory: continuum
+        env:
+          SIGNED: ${{ steps.check_secrets.outputs.configured }}
         run: |
           TAG="${{ steps.version.outputs.release_tag }}"
           APK_DIR="app/build/outputs/apk/release"
@@ -227,9 +228,13 @@ jobs:
           ls -la "$APK_DIR"
           test -f "$ARM64"
           test -f "$ARMEABI"
-          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
-          "$APKSIGNER" verify --print-certs "$ARM64"
-          "$APKSIGNER" verify --print-certs "$ARMEABI"
+          if [ "$SIGNED" = "true" ]; then
+            APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+            "$APKSIGNER" verify --print-certs "$ARM64"
+            "$APKSIGNER" verify --print-certs "$ARMEABI"
+          else
+            echo "Unsigned dry-run verified: both ABI APKs built with expected custom version tag ${TAG}."
+          fi
 
       - name: Build release notes
         if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
@@ -251,7 +256,6 @@ jobs:
               "",
           ]
 
-          # Include custom commits since the previous custom tag or upstream tag
           prev_tag = ""
           res = subprocess.run(["git", "tag", "--list", "*-custom.*", "--sort=-v:refname"], capture_output=True, text=True)
           tags = [t.strip() for t in res.stdout.splitlines() if t.strip()]
@@ -268,7 +272,6 @@ jobs:
               if log:
                   lines += [f"### Changes since `{prev_tag}`", "", log, ""]
 
-          # Fetch upstream release notes if available
           try:
               req = urllib.request.Request(
                   f"https://api.github.com/repos/cygnusx-1-org/continuum/releases/tags/{upstream_tag}",
@@ -306,5 +309,4 @@ jobs:
 
       - name: Clean up signing files
         if: always()
-        working-directory: continuum
-        run: rm -f release.jks keystore.properties /tmp/release_notes.md
+        run: rm -f continuum/release.jks continuum/keystore.properties /tmp/release_notes.md
