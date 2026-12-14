@@ -37,6 +37,7 @@ import ml.docilealligator.infinityforreddit.bottomsheetfragments.NewPostFilterUs
 import ml.docilealligator.infinityforreddit.bottomsheetfragments.PostFilterBlockedSubredditsBottomSheetFragment
 import ml.docilealligator.infinityforreddit.customtheme.CustomThemeWrapper
 import ml.docilealligator.infinityforreddit.databinding.ActivityCustomizePostFilterBinding
+import ml.docilealligator.infinityforreddit.postfilter.DefaultPostFilterPreferences
 import ml.docilealligator.infinityforreddit.postfilter.FilterRule
 import ml.docilealligator.infinityforreddit.postfilter.PostFilter
 import ml.docilealligator.infinityforreddit.postfilter.PostFilterBlockRecorder
@@ -246,7 +247,12 @@ class CustomizePostFilterActivity :
         // user who left; on a rotation the relaunched instance's observer picks it up.
         customizePostFilterViewModel.saveResult.observe(this) { result ->
             when (result) {
-                is SavePostFilterResult.Success -> finishWithPostFilter()
+                is SavePostFilterResult.Success -> {
+                    DefaultPostFilterPreferences.onFilterRenamed(
+                        mSharedPreferences, accountName, originalName, postFilter.name
+                    )
+                    finishWithPostFilter()
+                }
                 is SavePostFilterResult.Duplicate -> showDialog(
                     MaterialAlertDialogBuilder(this, R.style.MaterialAlertDialogTheme)
                         .setTitle(getString(R.string.duplicate_post_filter_dialog_title, postFilter.name))

@@ -30,6 +30,7 @@ import ml.docilealligator.infinityforreddit.customtheme.CustomThemeWrapper;
 import ml.docilealligator.infinityforreddit.database.RedditDataRoomDatabase;
 import ml.docilealligator.infinityforreddit.databinding.ActivityPostFilterPreferenceBinding;
 import ml.docilealligator.infinityforreddit.post.Post;
+import ml.docilealligator.infinityforreddit.postfilter.DefaultPostFilterPreferences;
 import ml.docilealligator.infinityforreddit.postfilter.DeletePostFilter;
 import ml.docilealligator.infinityforreddit.postfilter.FilterRule;
 import ml.docilealligator.infinityforreddit.postfilter.PostFilter;
@@ -166,6 +167,8 @@ public class PostFilterPreferenceActivity extends BaseActivity {
             }
         });
 
+        adapter.setDefaultPostFilterName(
+                DefaultPostFilterPreferences.getDefaultFilterName(sharedPreferences, accountName));
         binding.recyclerViewPostFilterPreferenceActivity.setAdapter(adapter);
 
         postFilterWithUsageViewModel = new ViewModelProvider(this,
@@ -276,6 +279,39 @@ public class PostFilterPreferenceActivity extends BaseActivity {
         savePostFilterViewModel.savePostFilter(postFilter, postFilter.name);
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (adapter != null) {
+            adapter.setDefaultPostFilterName(
+                    DefaultPostFilterPreferences.getDefaultFilterName(sharedPreferences, accountName));
+        }
+    }
+
+    public boolean isDefaultPostFilter(PostFilter postFilter) {
+        return DefaultPostFilterPreferences.isDefaultFilter(sharedPreferences, accountName, postFilter.name);
+    }
+
+    public void toggleDefaultPostFilter(PostFilter postFilter) {
+        if (isDefaultPostFilter(postFilter)) {
+            DefaultPostFilterPreferences.setDefaultFilterName(sharedPreferences, accountName, null);
+            adapter.setDefaultPostFilterName(null);
+            Toast.makeText(this, R.string.default_post_filter_unset, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!DefaultPostFilterPreferences.canBeDefaultFilter(postFilter)) {
+            List<FilterRule> rules = PostFilterRules.toRules(postFilter);
+            String message = PostFilterRuleKinds.isMixed(rules)
+                    ? getString(R.string.post_filter_rule_refused_mixed_filter)
+                    : getString(R.string.post_filter_rule_refused_wildcard_filter_named, postFilter.name);
+            Snackbars.showMultiline(binding.getRoot(), message);
+            return;
+        }
+        DefaultPostFilterPreferences.setDefaultFilterName(sharedPreferences, accountName, postFilter.name);
+        adapter.setDefaultPostFilterName(postFilter.name);
+        Toast.makeText(this, getString(R.string.default_post_filter_set, postFilter.name), Toast.LENGTH_SHORT).show();
+    }
+
     public void editPostFilter(PostFilter postFilter) {
         Intent intent = new Intent(PostFilterPreferenceActivity.this, CustomizePostFilterActivity.class);
         intent.putExtra(CustomizePostFilterActivity.EXTRA_POST_FILTER, postFilter);
@@ -285,6 +321,11 @@ public class PostFilterPreferenceActivity extends BaseActivity {
 
 
     public void deletePostFilter(PostFilter postFilter) {
+        DefaultPostFilterPreferences.onFilterDeleted(sharedPreferences, accountName, postFilter.name);
+        if (adapter != null) {
+            adapter.setDefaultPostFilterName(
+                    DefaultPostFilterPreferences.getDefaultFilterName(sharedPreferences, accountName));
+        }
         DeletePostFilter.deletePostFilter(redditDataRoomDatabase, executor, postFilter);
     }
 

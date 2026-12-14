@@ -1688,6 +1688,23 @@
 
     <string name="add_subreddit_or_user_to_multireddit_success">%1$s is added to multireddit %2$s</string>
     <string name="add_subreddit_or_user_to_multireddit_failed">Unable to add %1$s to multireddit %2$s</string>
+    <string name="action_remove_subreddit_from_multireddit">Remove subreddit from multireddit</string>
+    <string name="remove_subreddit_from_multireddit_success">Removed r/%1$s from multireddit</string>
+    <string name="remove_subreddit_from_multireddit_failed">Unable to remove r/%1$s from multireddit</string>
+
+    <string name="action_filter_this_subreddit">Filter this subreddit</string>
+    <string name="action_set_default_post_filter">Set as default filter</string>
+    <string name="action_unset_default_post_filter">Unset as default filter</string>
+    <string name="default_post_filter_badge">Default filter</string>
+    <string name="default_post_filter_set">\"%1$s\" set as default filter</string>
+    <string name="default_post_filter_unset">Default filter cleared</string>
+    <string name="filtered_subreddit_in_default_filter">Filtered r/%1$s in \"%2$s\"</string>
+    <string name="filtered_subreddit_already_in_default_filter">r/%1$s is already in \"%2$s\"</string>
+    <string name="choose_default_post_filter_title">Choose default post filter</string>
+    <string name="create_default_post_filter_title">Create default post filter</string>
+    <string name="create_default_post_filter_message">This filter will be set as your default for \"Filter this subreddit\" and applied to all feeds.</string>
+    <string name="create_new_post_filter_action">Create new filter</string>
+    <string name="default_post_filter_suggested_name">Filtered Subreddits</string>
 
     <string name="choose_a_user">Choose a user</string>
 

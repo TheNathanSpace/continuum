@@ -5,8 +5,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
 import java.util.List;
+import java.util.Objects;
 import ml.docilealligator.infinityforreddit.R;
 import ml.docilealligator.infinityforreddit.activities.BaseActivity;
 import ml.docilealligator.infinityforreddit.adapters.navigationdrawer.PostFilterUsageEmbeddedRecyclerViewAdapter;
@@ -26,6 +28,8 @@ public class PostFilterWithUsageRecyclerViewAdapter extends RecyclerView.Adapter
     private final CustomThemeWrapper customThemeWrapper;
     private final OnItemClickListener onItemClickListener;
     private List<PostFilterWithUsage> postFilterWithUsageList = List.of();
+    @Nullable
+    private String defaultPostFilterName;
     private final RecyclerView.RecycledViewPool recycledViewPool;
 
     public interface OnItemClickListener {
@@ -61,8 +65,14 @@ public class PostFilterWithUsageRecyclerViewAdapter extends RecyclerView.Adapter
     @Override
     public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
         if (holder instanceof PostFilterViewHolder) {
-            ((PostFilterViewHolder) holder).binding.postFilterNameTextViewItemPostFilter.setText(postFilterWithUsageList.get(position - 1).postFilter.name);
-            ((PostFilterViewHolder) holder).adapter.setPostFilterUsageList(postFilterWithUsageList.get(position - 1).postFilterUsages);
+            PostFilterWithUsage item = postFilterWithUsageList.get(position - 1);
+            PostFilterViewHolder viewHolder = (PostFilterViewHolder) holder;
+            viewHolder.binding.postFilterNameTextViewItemPostFilter.setText(item.postFilter.name);
+            boolean isDefault = defaultPostFilterName != null
+                    && defaultPostFilterName.equals(item.postFilter.name);
+            viewHolder.binding.defaultFilterBadgeTextViewItemPostFilter.setVisibility(
+                    isDefault ? View.VISIBLE : View.GONE);
+            viewHolder.adapter.setPostFilterUsageList(item.postFilterUsages);
         }
     }
 
@@ -76,6 +86,13 @@ public class PostFilterWithUsageRecyclerViewAdapter extends RecyclerView.Adapter
         notifyDataSetChanged();
     }
 
+    public void setDefaultPostFilterName(@Nullable String defaultPostFilterName) {
+        if (!Objects.equals(this.defaultPostFilterName, defaultPostFilterName)) {
+            this.defaultPostFilterName = defaultPostFilterName;
+            notifyDataSetChanged();
+        }
+    }
+
     private class PostFilterViewHolder extends RecyclerView.ViewHolder {
         ItemPostFilterWithUsageBinding binding;
         PostFilterUsageEmbeddedRecyclerViewAdapter adapter;
@@ -84,9 +101,11 @@ public class PostFilterWithUsageRecyclerViewAdapter extends RecyclerView.Adapter
             super(binding.getRoot());
             this.binding = binding;
             binding.postFilterNameTextViewItemPostFilter.setTextColor(customThemeWrapper.getPrimaryTextColor());
+            binding.defaultFilterBadgeTextViewItemPostFilter.setTextColor(customThemeWrapper.getColorAccent());
 
             if (activity.typeface != null) {
                 binding.postFilterNameTextViewItemPostFilter.setTypeface(activity.typeface);
+                binding.defaultFilterBadgeTextViewItemPostFilter.setTypeface(activity.typeface);
             }
 
             binding.getRoot().setOnClickListener(view -> {

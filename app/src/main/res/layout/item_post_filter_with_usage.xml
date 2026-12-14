@@ -19,6 +19,17 @@
         android:textColor="?attr/primaryTextColor"
         android:textSize="?attr/font_16" />
 
+    <TextView
+        android:id="@+id/default_filter_badge_text_view_item_post_filter"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:fontFamily="?attr/font_family"
+        android:text="@string/default_post_filter_badge"
+        android:textColor="?attr/colorAccent"
+        android:textSize="?attr/font_12"
+        android:visibility="gone" />
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/post_filter_usage_recycler_view_item_post_filter"
         android:layout_width="match_parent"

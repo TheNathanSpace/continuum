@@ -7,6 +7,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import ml.docilealligator.infinityforreddit.R;
 import ml.docilealligator.infinityforreddit.activities.PostFilterPreferenceActivity;
 import ml.docilealligator.infinityforreddit.customviews.LandscapeExpandedRoundedBottomSheetDialogFragment;
 import ml.docilealligator.infinityforreddit.databinding.FragmentPostFilterOptionsBottomSheetBinding;
@@ -34,6 +35,14 @@ public class PostFilterOptionsBottomSheetFragment extends LandscapeExpandedRound
             binding.getRoot().post(this::dismiss);
             return binding.getRoot();
         }
+
+        boolean isDefault = activity.isDefaultPostFilter(postFilter);
+        binding.setDefaultTextViewPostFilterOptionsBottomSheetFragment.setText(
+                isDefault ? R.string.action_unset_default_post_filter : R.string.action_set_default_post_filter);
+        binding.setDefaultTextViewPostFilterOptionsBottomSheetFragment.setOnClickListener(view -> {
+            activity.toggleDefaultPostFilter(postFilter);
+            dismiss();
+        });
 
         binding.editTextViewPostFilterOptionsBottomSheetFragment.setOnClickListener(view -> {
             activity.editPostFilter(postFilter);

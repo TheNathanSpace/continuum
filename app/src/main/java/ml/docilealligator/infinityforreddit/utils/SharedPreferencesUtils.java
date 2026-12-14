@@ -622,6 +622,7 @@ public class SharedPreferencesUtils {
 
     public static final String RECENTLY_VISITED_SHARED_PREFERENCES_FILE = "ml.docilealligator.infinityforreddit.recently_visited";
     public static final String RECENTLY_VISITED_ENABLED_BASE = "_recently_visited_enabled";
+    public static final String DEFAULT_POST_FILTER_NAME_BASE = "_default_post_filter_name";
 
     // ETag and check timestamps for the random-subreddit name lists. Its own file: the keys are
     // bookkeeping, not settings, and nothing on a preference screen reads them.

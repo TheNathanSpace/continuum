@@ -43,6 +43,7 @@ import ml.docilealligator.infinityforreddit.post.FetchRemovedPost;
 import ml.docilealligator.infinityforreddit.post.HidePost;
 import ml.docilealligator.infinityforreddit.post.MarkPostAsReadInterface;
 import ml.docilealligator.infinityforreddit.post.Post;
+import ml.docilealligator.infinityforreddit.post.PostFeedActionHandler;
 import ml.docilealligator.infinityforreddit.readpost.ReadPostModification;
 import ml.docilealligator.infinityforreddit.readpost.ReadPostType;
 import ml.docilealligator.infinityforreddit.readpost.ReadPostsUtils;
@@ -168,6 +169,14 @@ public class PostOptionsBottomSheetFragment extends LandscapeExpandedRoundedBott
         Fragment parentFragment = getParentFragment();
         return parentFragment instanceof PostModerationActionHandler
                 ? (PostModerationActionHandler) parentFragment
+                : null;
+    }
+
+    @Nullable
+    private PostFeedActionHandler feedActionHandler() {
+        Fragment parentFragment = getParentFragment();
+        return parentFragment instanceof PostFeedActionHandler
+                ? (PostFeedActionHandler) parentFragment
                 : null;
     }
 
@@ -360,6 +369,30 @@ public class PostOptionsBottomSheetFragment extends LandscapeExpandedRoundedBott
                 CopyTextBottomSheetFragment.showCopyDialog(mBaseActivity, mPost.getTitle());
                 dismiss();
             });
+
+            PostFeedActionHandler feedHandler = feedActionHandler();
+            String subredditName = mPost.getSubredditName();
+            if (feedHandler != null && subredditName != null && !subredditName.trim().isEmpty()) {
+                if (feedHandler.canRemoveSubredditFromCurrentMultiReddit()) {
+                    binding.removeSubredditFromMultiredditTextViewPostOptionsBottomSheetFragment.setVisibility(View.VISIBLE);
+                    binding.removeSubredditFromMultiredditTextViewPostOptionsBottomSheetFragment.setOnClickListener(view -> {
+                        PostFeedActionHandler handler = feedActionHandler();
+                        if (handler != null) {
+                            handler.removeSubredditFromCurrentMultiReddit(subredditName);
+                        }
+                        dismiss();
+                    });
+                }
+
+                binding.filterSubredditTextViewPostOptionsBottomSheetFragment.setVisibility(View.VISIBLE);
+                binding.filterSubredditTextViewPostOptionsBottomSheetFragment.setOnClickListener(view -> {
+                    PostFeedActionHandler handler = feedActionHandler();
+                    if (handler != null) {
+                        handler.filterSubredditInDefaultPostFilter(subredditName);
+                    }
+                    dismiss();
+                });
+            }
 
             binding.addToPostFilterTextViewPostOptionsBottomSheetFragment.setOnClickListener(view -> {
                 Intent intent = new Intent(mBaseActivity, PostFilterPreferenceActivity.class);

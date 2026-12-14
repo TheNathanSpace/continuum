@@ -283,6 +283,10 @@ public interface RedditAPI {
     Call<String> addSubredditToMultiReddit(@HeaderMap Map<String, String> headers, @FieldMap Map<String, String> params,
                                            @Path(value = "multipath", encoded = true) String multipath, @Path("subredditName") @Nullable String subredditName);
 
+    @DELETE("/api/multi{multipath}/r/{subredditName}")
+    Call<String> removeSubredditFromMultiReddit(@HeaderMap Map<String, String> headers,
+                                                @Path(value = "multipath", encoded = true) String multipath, @Path("subredditName") @Nullable String subredditName);
+
     @FormUrlEncoded
     @POST("/api/quarantine_option?raw_json=1")
     Call<String> optInQuarantinedSubreddit(@HeaderMap Map<String, String> headers, @FieldMap Map<String, String> params);

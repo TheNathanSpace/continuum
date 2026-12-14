@@ -16,6 +16,8 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -59,6 +61,7 @@ import ml.docilealligator.infinityforreddit.activities.ActivityToolbarInterface;
 import ml.docilealligator.infinityforreddit.activities.CustomizePostFilterActivity;
 import ml.docilealligator.infinityforreddit.activities.FilteredPostsActivity;
 import ml.docilealligator.infinityforreddit.activities.RedditWebSignInActivity;
+import ml.docilealligator.infinityforreddit.activities.ViewMultiRedditDetailActivity;
 import ml.docilealligator.infinityforreddit.activities.ViewSubredditDetailActivity;
 import ml.docilealligator.infinityforreddit.adapters.Paging3LoadingStateAdapter;
 import ml.docilealligator.infinityforreddit.adapters.PostRecyclerViewAdapter;
@@ -82,6 +85,8 @@ import ml.docilealligator.infinityforreddit.events.PostUpdateEventToPostList;
 import ml.docilealligator.infinityforreddit.events.ProvidePostListToViewPostDetailActivityEvent;
 import ml.docilealligator.infinityforreddit.events.RedditWebSignInEvent;
 import ml.docilealligator.infinityforreddit.moderation.PostModerationActionHandler;
+import ml.docilealligator.infinityforreddit.multireddit.MultiRedditPathUtils;
+import ml.docilealligator.infinityforreddit.multireddit.RemoveSubredditFromMultiReddit;
 import ml.docilealligator.infinityforreddit.network.RedditWebSignInRequiredException;
 import ml.docilealligator.infinityforreddit.network.RedditWebTokenException;
 import ml.docilealligator.infinityforreddit.network.WebLogin;
@@ -90,11 +95,14 @@ import ml.docilealligator.infinityforreddit.post.FeedCache;
 import ml.docilealligator.infinityforreddit.post.PopularGeoFetcher;
 import ml.docilealligator.infinityforreddit.post.PopularGeoFilter;
 import ml.docilealligator.infinityforreddit.post.Post;
+import ml.docilealligator.infinityforreddit.post.PostFeedActionHandler;
 import ml.docilealligator.infinityforreddit.post.PostPagingSource;
 import ml.docilealligator.infinityforreddit.post.PostType;
 import ml.docilealligator.infinityforreddit.post.PostViewModel;
+import ml.docilealligator.infinityforreddit.postfilter.DefaultPostFilterPreferences;
 import ml.docilealligator.infinityforreddit.postfilter.PostFilter;
 import ml.docilealligator.infinityforreddit.postfilter.PostFilterUsage;
+import ml.docilealligator.infinityforreddit.postfilter.SavePostFilter;
 import ml.docilealligator.infinityforreddit.randomsubreddit.RandomSubredditNames;
 import ml.docilealligator.infinityforreddit.randomsubreddit.RandomSubredditRepository;
 import ml.docilealligator.infinityforreddit.readpost.ReadPostType;
@@ -123,7 +131,7 @@ import retrofit2.Retrofit;
 /**
  * A simple {@link PostFragmentBase} subclass.
  */
-public class PostFragment extends PostFragmentBase implements FragmentCommunicator, PostModerationActionHandler {
+public class PostFragment extends PostFragmentBase implements FragmentCommunicator, PostModerationActionHandler, PostFeedActionHandler {
 
     public static final String EXTRA_NAME = "EN";
     public static final String EXTRA_USER_NAME = "EUN";
@@ -2648,5 +2656,256 @@ public class PostFragment extends PostFragmentBase implements FragmentCommunicat
     @Override
     public void toggleNotification(@NotNull Post post, int position) {
         mPostViewModel.toggleNotification(post, position);
+    }
+
+    @Override
+    public boolean canRemoveSubredditFromCurrentMultiReddit() {
+        if (mActivity == null) {
+            return false;
+        }
+        return (postType == PostType.MULTIREDDIT || postType == PostType.ANONYMOUS_MULTIREDDIT)
+                && MultiRedditPathUtils.isOwnedBy(multiRedditPath, mActivity.accountName);
+    }
+
+    @Override
+    public void removeSubredditFromCurrentMultiReddit(String subredditName) {
+        String currentMultiPath = multiRedditPath;
+        String trimmedSubreddit = subredditName.trim();
+        if (mActivity == null || currentMultiPath == null || trimmedSubreddit.isEmpty()) {
+            return;
+        }
+
+        RemoveSubredditFromMultiReddit.RemoveSubredditFromMultiRedditListener listener =
+                new RemoveSubredditFromMultiReddit.RemoveSubredditFromMultiRedditListener() {
+                    @Override
+                    public void success() {
+                        if (mActivity == null || mActivity.isFinishing() || mActivity.isDestroyed()) {
+                            return;
+                        }
+                        if (postType == PostType.ANONYMOUS_MULTIREDDIT) {
+                            concatenatedSubredditNames = MultiRedditPathUtils.removeFromConcatenatedSubreddits(
+                                    concatenatedSubredditNames, trimmedSubreddit);
+                        }
+                        if (mPostViewModel != null) {
+                            mPostViewModel.excludeSubredditFromCurrentFeed(trimmedSubreddit);
+                        }
+                        if (mActivity instanceof ViewMultiRedditDetailActivity) {
+                            ((ViewMultiRedditDetailActivity) mActivity).onSubredditRemovedFromMultiReddit(trimmedSubreddit);
+                        }
+                        Toast.makeText(mActivity,
+                                getString(R.string.remove_subreddit_from_multireddit_success, trimmedSubreddit),
+                                Toast.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void failed(int code) {
+                        if (mActivity == null || mActivity.isFinishing() || mActivity.isDestroyed()) {
+                            return;
+                        }
+                        Toast.makeText(mActivity,
+                                getString(R.string.remove_subreddit_from_multireddit_failed, trimmedSubreddit),
+                                Toast.LENGTH_SHORT).show();
+                    }
+                };
+
+        if (postType == PostType.ANONYMOUS_MULTIREDDIT) {
+            RemoveSubredditFromMultiReddit.anonymousRemoveSubredditFromMultiReddit(
+                    mExecutor, new Handler(Looper.getMainLooper()), mRedditDataRoomDatabase,
+                    currentMultiPath, trimmedSubreddit, listener);
+        } else {
+            String accessToken = mActivity.accessToken;
+            if (accessToken == null) {
+                listener.failed(-1);
+                return;
+            }
+            RemoveSubredditFromMultiReddit.removeSubredditFromMultiReddit(
+                    mOauthRetrofit, accessToken, currentMultiPath, trimmedSubreddit, listener);
+        }
+    }
+
+    @Override
+    public void filterSubredditInDefaultPostFilter(String subredditName) {
+        String trimmedSubreddit = subredditName.trim();
+        if (mActivity == null || trimmedSubreddit.isEmpty()) {
+            return;
+        }
+        String currentAccountName = mActivity.accountName;
+        String defaultFilterName = DefaultPostFilterPreferences.getDefaultFilterName(
+                mSharedPreferences, currentAccountName);
+        Handler mainHandler = new Handler(Looper.getMainLooper());
+
+        mExecutor.execute(() -> {
+            if (defaultFilterName != null) {
+                PostFilter defaultFilter = mRedditDataRoomDatabase.postFilterDao()
+                        .getPostFilter(defaultFilterName, currentAccountName);
+                if (defaultFilter != null && DefaultPostFilterPreferences.canBeDefaultFilter(defaultFilter)) {
+                    mainHandler.post(() -> {
+                        if (isActivityAlive()) {
+                            applySubredditToDefaultFilter(defaultFilter, trimmedSubreddit, false);
+                        }
+                    });
+                    return;
+                }
+            }
+
+            List<PostFilter> allFilters = mRedditDataRoomDatabase.postFilterDao()
+                    .getAllPostFilters(currentAccountName);
+            List<PostFilter> compatibleFilters = new ArrayList<>();
+            for (PostFilter filter : allFilters) {
+                if (DefaultPostFilterPreferences.canBeDefaultFilter(filter)) {
+                    compatibleFilters.add(filter);
+                }
+            }
+            mainHandler.post(() -> {
+                if (!isActivityAlive()) {
+                    return;
+                }
+                if (compatibleFilters.isEmpty()) {
+                    showCreateDefaultPostFilterDialog(trimmedSubreddit);
+                } else {
+                    showChooseDefaultPostFilterDialog(compatibleFilters, trimmedSubreddit);
+                }
+            });
+        });
+    }
+
+    private boolean isActivityAlive() {
+        return mActivity != null && !mActivity.isFinishing() && !mActivity.isDestroyed() && isAdded();
+    }
+
+    private void applySubredditToDefaultFilter(PostFilter targetFilter, String subredditName, boolean setAsDefault) {
+        if (!isActivityAlive()) {
+            return;
+        }
+        if (setAsDefault) {
+            DefaultPostFilterPreferences.setDefaultFilterName(
+                    mSharedPreferences, mActivity.accountName, targetFilter.name);
+        }
+        boolean added = DefaultPostFilterPreferences.addSubredditExclusion(targetFilter, subredditName);
+        if (!added) {
+            if (mPostViewModel != null) {
+                mPostViewModel.excludeSubredditFromCurrentFeed(subredditName);
+            }
+            Toast.makeText(mActivity,
+                    getString(R.string.filtered_subreddit_already_in_default_filter, subredditName, targetFilter.name),
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        SavePostFilter.savePostFilter(mExecutor, new Handler(Looper.getMainLooper()), mRedditDataRoomDatabase,
+                targetFilter, targetFilter.name, new SavePostFilter.SavePostFilterListener() {
+                    @Override
+                    public void success() {
+                        if (!isActivityAlive()) {
+                            return;
+                        }
+                        if (mPostViewModel != null) {
+                            mPostViewModel.excludeSubredditFromCurrentFeed(subredditName);
+                        }
+                        Toast.makeText(mActivity,
+                                getString(R.string.filtered_subreddit_in_default_filter, subredditName, targetFilter.name),
+                                Toast.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void duplicate() {
+                        if (isActivityAlive()) {
+                            Toast.makeText(mActivity, R.string.save_post_filter_failed, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+
+                    @Override
+                    public void failed() {
+                        if (isActivityAlive()) {
+                            Toast.makeText(mActivity, R.string.save_post_filter_failed, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+    }
+
+    private void showChooseDefaultPostFilterDialog(List<PostFilter> compatibleFilters, String subredditName) {
+        String[] filterNames = new String[compatibleFilters.size()];
+        for (int i = 0; i < compatibleFilters.size(); i++) {
+            filterNames[i] = compatibleFilters.get(i).name;
+        }
+        new MaterialAlertDialogBuilder(mActivity, R.style.MaterialAlertDialogTheme)
+                .setTitle(R.string.choose_default_post_filter_title)
+                .setItems(filterNames, (dialog, which) ->
+                        applySubredditToDefaultFilter(compatibleFilters.get(which), subredditName, true))
+                .setNeutralButton(R.string.create_new_post_filter_action, (dialog, which) ->
+                        showCreateDefaultPostFilterDialog(subredditName))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void showCreateDefaultPostFilterDialog(String subredditName) {
+        EditText editText = new EditText(mActivity);
+        String suggestedName = getString(R.string.default_post_filter_suggested_name);
+        editText.setText(suggestedName);
+        editText.setSelection(suggestedName.length());
+        editText.setHint(R.string.post_filter_name_hint);
+        editText.setSingleLine(true);
+
+        int horizontalPadding = (int) Utils.convertDpToPixel(24, mActivity);
+        int topPadding = (int) Utils.convertDpToPixel(8, mActivity);
+        FrameLayout container = new FrameLayout(mActivity);
+        container.setPadding(horizontalPadding, topPadding, horizontalPadding, 0);
+        container.addView(editText);
+
+        new MaterialAlertDialogBuilder(mActivity, R.style.MaterialAlertDialogTheme)
+                .setTitle(R.string.create_default_post_filter_title)
+                .setMessage(R.string.create_default_post_filter_message)
+                .setView(container)
+                .setPositiveButton(R.string.ok, (dialog, which) -> {
+                    String enteredName = editText.getText() == null ? "" : editText.getText().toString().trim();
+                    if (enteredName.isEmpty()) {
+                        Toast.makeText(mActivity, R.string.post_filter_requires_a_name, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String currentAccountName = mActivity.accountName;
+                    PostFilter newFilter = new PostFilter();
+                    newFilter.username = currentAccountName;
+                    newFilter.name = enteredName;
+                    DefaultPostFilterPreferences.addSubredditExclusion(newFilter, subredditName);
+                    ArrayList<PostFilterUsage> usages = DefaultPostFilterPreferences.createDefaultUsages(
+                            enteredName, currentAccountName);
+
+                    SavePostFilter.savePostFilter(mExecutor, new Handler(Looper.getMainLooper()),
+                            mRedditDataRoomDatabase, newFilter, "", usages,
+                            new SavePostFilter.SavePostFilterListener() {
+                                @Override
+                                public void success() {
+                                    if (!isActivityAlive()) {
+                                        return;
+                                    }
+                                    DefaultPostFilterPreferences.setDefaultFilterName(
+                                            mSharedPreferences, currentAccountName, enteredName);
+                                    if (mPostViewModel != null) {
+                                        mPostViewModel.excludeSubredditFromCurrentFeed(subredditName);
+                                    }
+                                    Toast.makeText(mActivity,
+                                            getString(R.string.filtered_subreddit_in_default_filter, subredditName, enteredName),
+                                            Toast.LENGTH_SHORT).show();
+                                }
+
+                                @Override
+                                public void duplicate() {
+                                    if (isActivityAlive()) {
+                                        Toast.makeText(mActivity,
+                                                getString(R.string.duplicate_post_filter_dialog_title, enteredName),
+                                                Toast.LENGTH_SHORT).show();
+                                    }
+                                }
+
+                                @Override
+                                public void failed() {
+                                    if (isActivityAlive()) {
+                                        Toast.makeText(mActivity, R.string.save_post_filter_failed, Toast.LENGTH_SHORT).show();
+                                    }
+                                }
+                            });
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 }

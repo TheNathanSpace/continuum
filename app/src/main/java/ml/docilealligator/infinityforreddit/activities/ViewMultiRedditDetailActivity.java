@@ -1116,6 +1116,17 @@ public class ViewMultiRedditDetailActivity extends BaseActivity implements SortT
                 .show();
     }
 
+    public void onSubredditRemovedFromMultiReddit(String subredditName) {
+        if (multiReddit == null) {
+            return;
+        }
+        ArrayList<ExpandedSubredditInMultiReddit> subreddits = multiReddit.getSubreddits();
+        if (subreddits == null) {
+            return;
+        }
+        subreddits.removeIf(s -> s.getName().equalsIgnoreCase(subredditName));
+    }
+
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);

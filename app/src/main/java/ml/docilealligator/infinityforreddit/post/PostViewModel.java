@@ -16,10 +16,14 @@ import androidx.paging.PagingConfig;
 import androidx.paging.PagingData;
 import androidx.paging.PagingDataTransforms;
 import androidx.paging.PagingLiveData;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import ml.docilealligator.infinityforreddit.Constants;
 import ml.docilealligator.infinityforreddit.SingleLiveEvent;
@@ -97,8 +101,9 @@ public class PostViewModel extends ViewModel {
      * of the feed, and it must not follow the user into the card layouts.
      */
     private final MutableLiveData<Boolean> mediaOnlyValue = new MutableLiveData<>(false);
+    private final MutableLiveData<Set<String>> excludedSubredditsValue = new MutableLiveData<>(Collections.emptySet());
     private final HideReadPostsAndMediaOnlyLiveData hideReadPostsAndMediaOnlyLiveData =
-            new HideReadPostsAndMediaOnlyLiveData(hideReadPostsValue, mediaOnlyValue);
+            new HideReadPostsAndMediaOnlyLiveData(hideReadPostsValue, mediaOnlyValue, excludedSubredditsValue);
 
     private final LiveData<PagingData<Post>> posts;
     private final LiveData<PagingData<Post>> filteredPosts;
@@ -363,17 +368,49 @@ public class PostViewModel extends ViewModel {
      */
     private LiveData<PagingData<Post>> buildFilteredPosts() {
         return PagingLiveData.cachedIn(Transformations.switchMap(hideReadPostsAndMediaOnlyLiveData,
-                hideReadPostsAndMediaOnly -> Transformations.map(
+                visibilityState -> Transformations.map(
                         posts,
                         postPagingData -> PagingDataTransforms.filter(
-                                postPagingData, executor, this::isPostVisible))), ViewModelKt.getViewModelScope(this));
+                                postPagingData, executor, post -> isPostVisible(post, visibilityState)))), ViewModelKt.getViewModelScope(this));
     }
 
-    private boolean isPostVisible(Post post) {
-        if (Boolean.TRUE.equals(hideReadPostsValue.getValue()) && post.isRead() && !isPinnedHere(post)) {
+    private boolean isPostVisible(Post post, FeedVisibilityState state) {
+        if (state.hideReadPosts && post.isRead() && !isPinnedHere(post)) {
             return false;
         }
-        return !Boolean.TRUE.equals(mediaOnlyValue.getValue()) || post.isMediaPost();
+        if (state.mediaOnly && !post.isMediaPost()) {
+            return false;
+        }
+        if (!state.excludedSubreddits.isEmpty()) {
+            String postSubreddit = post.getSubredditName();
+            if (postSubreddit != null
+                    && state.excludedSubreddits.contains(postSubreddit.trim().toLowerCase(Locale.ENGLISH))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Immediately hides all posts from {@code subredditName} in the currently loaded feed without
+     * refetching from the network. Used after removing a subreddit from a multireddit or adding it
+     * to the default post filter.
+     */
+    public void excludeSubredditFromCurrentFeed(@Nullable String subredditName) {
+        if (subredditName == null) {
+            return;
+        }
+        String normalized = subredditName.trim().toLowerCase(Locale.ENGLISH);
+        if (normalized.isEmpty()) {
+            return;
+        }
+        Set<String> current = excludedSubredditsValue.getValue();
+        if (current != null && current.contains(normalized)) {
+            return;
+        }
+        Set<String> updated = current == null ? new HashSet<>() : new HashSet<>(current);
+        updated.add(normalized);
+        excludedSubredditsValue.setValue(Collections.unmodifiableSet(updated));
     }
 
     /**
@@ -958,17 +995,54 @@ public class PostViewModel extends ViewModel {
      * active, so without this an ordinary combine would fire twice on the first observer and
      * rebuild the pipeline twice back to back -- the rebuild race behind issue #321.
      */
-    private static class HideReadPostsAndMediaOnlyLiveData extends MediatorLiveData<Pair<Boolean, Boolean>> {
+    private static final class FeedVisibilityState {
+        final boolean hideReadPosts;
+        final boolean mediaOnly;
+        final Set<String> excludedSubreddits;
+
+        FeedVisibilityState(boolean hideReadPosts, boolean mediaOnly, Set<String> excludedSubreddits) {
+            this.hideReadPosts = hideReadPosts;
+            this.mediaOnly = mediaOnly;
+            this.excludedSubreddits = excludedSubreddits;
+        }
+
+        @Override
+        public boolean equals(@Nullable Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof FeedVisibilityState)) {
+                return false;
+            }
+            FeedVisibilityState that = (FeedVisibilityState) o;
+            return hideReadPosts == that.hideReadPosts
+                    && mediaOnly == that.mediaOnly
+                    && Objects.equals(excludedSubreddits, that.excludedSubreddits);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(hideReadPosts, mediaOnly, excludedSubreddits);
+        }
+    }
+
+    private static class HideReadPostsAndMediaOnlyLiveData extends MediatorLiveData<FeedVisibilityState> {
         private final LiveData<Boolean> hideReadPostsValue;
         private final LiveData<Boolean> mediaOnlyValue;
-        // While held, a change to either flag waits for release(), which emits once for both.
+        private final LiveData<Set<String>> excludedSubredditsValue;
+        // While held, a change to any flag waits for release(), which emits once for all.
         private boolean held;
 
-        HideReadPostsAndMediaOnlyLiveData(LiveData<Boolean> hideReadPostsValue, LiveData<Boolean> mediaOnlyValue) {
+        HideReadPostsAndMediaOnlyLiveData(
+                LiveData<Boolean> hideReadPostsValue,
+                LiveData<Boolean> mediaOnlyValue,
+                LiveData<Set<String>> excludedSubredditsValue) {
             this.hideReadPostsValue = hideReadPostsValue;
             this.mediaOnlyValue = mediaOnlyValue;
+            this.excludedSubredditsValue = excludedSubredditsValue;
             addSource(hideReadPostsValue, hideReadPosts -> update());
             addSource(mediaOnlyValue, mediaOnly -> update());
+            addSource(excludedSubredditsValue, excluded -> update());
         }
 
         void hold() {
@@ -984,10 +1058,13 @@ public class PostViewModel extends ViewModel {
             if (held) {
                 return;
             }
-            Pair<Boolean, Boolean> hideReadPostsAndMediaOnly =
-                    Pair.create(hideReadPostsValue.getValue(), mediaOnlyValue.getValue());
-            if (!hideReadPostsAndMediaOnly.equals(getValue())) {
-                setValue(hideReadPostsAndMediaOnly);
+            Set<String> excluded = excludedSubredditsValue.getValue();
+            FeedVisibilityState state = new FeedVisibilityState(
+                    Boolean.TRUE.equals(hideReadPostsValue.getValue()),
+                    Boolean.TRUE.equals(mediaOnlyValue.getValue()),
+                    excluded == null ? Collections.emptySet() : excluded);
+            if (!state.equals(getValue())) {
+                setValue(state);
             }
         }
     }

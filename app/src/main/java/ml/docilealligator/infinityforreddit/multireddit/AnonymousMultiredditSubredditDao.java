@@ -20,4 +20,7 @@ public interface AnonymousMultiredditSubredditDao {
 
     @Query("SELECT * FROM anonymous_multireddit_subreddits")
     List<AnonymousMultiredditSubreddit> getAllSubreddits();
+
+    @Query("DELETE FROM anonymous_multireddit_subreddits WHERE path = :path AND subreddit_name = :subredditName COLLATE NOCASE")
+    void deleteSubreddit(String path, String subredditName);
 }
