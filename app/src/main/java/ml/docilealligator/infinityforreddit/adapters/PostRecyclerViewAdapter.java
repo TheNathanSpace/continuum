@@ -1290,7 +1290,8 @@ public class PostRecyclerViewAdapter extends PagingDataAdapter<Post, RecyclerVie
                                 ((PostWithPreviewTypeViewHolder) holder).imageView.setVisibility(View.VISIBLE);
                                 PostCardPreviewStyle.applyPreviewShape(
                                         ((PostWithPreviewTypeViewHolder) holder).imageView, preview, post,
-                                        mFixedHeightPreviewInCard, mAutoplay, getMaxPreviewHeight());
+                                        mFixedHeightPreviewInCard, mAutoplay, getMaxPreviewHeight(),
+                                        getMaxFeedImageHeight());
                                 ((PostWithPreviewTypeViewHolder) holder).imageView.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
                                     @Override
                                     public void onLayoutChange(View v, int left, int top, int right, int bottom, int oldLeft, int oldTop, int oldRight, int oldBottom) {
@@ -1358,10 +1359,10 @@ public class PostRecyclerViewAdapter extends PagingDataAdapter<Post, RecyclerVie
                         // The tile adapter crops a square to fill it, and tells the two apart by
                         // the height cap, which only the square gets.
                         if (preview == null || galleryTileIsSquare(preview)) {
-                            ((PostBaseGalleryTypeViewHolder) holder).adapter.setMaxPreviewHeight(getMaxPreviewHeight());
+                            ((PostBaseGalleryTypeViewHolder) holder).adapter.setMaxPreviewHeight(getMaxPreviewHeight(), true);
                             ((PostBaseGalleryTypeViewHolder) holder).adapter.setRatio(SQUARE_PREVIEW_RATIO);
                         } else {
-                            ((PostBaseGalleryTypeViewHolder) holder).adapter.setMaxPreviewHeight(0);
+                            ((PostBaseGalleryTypeViewHolder) holder).adapter.setMaxPreviewHeight(getMaxFeedImageHeight(), false);
                             ((PostBaseGalleryTypeViewHolder) holder).adapter.setRatio((float) preview.getPreviewHeight() / preview.getPreviewWidth());
                         }
                         // The box every tile decodes to, from the column rather than from the view,
@@ -1820,14 +1821,14 @@ public class PostRecyclerViewAdapter extends PagingDataAdapter<Post, RecyclerVie
                     ((PostGalleryBaseGalleryTypeViewHolder) holder).imageIndexTextView.setText(mActivity.getString(R.string.image_index_in_gallery, 1, post.getGallery().size()));
                     if (preview != null) {
                         if (mFixedHeightPreviewInCard || (preview.getPreviewWidth() <= 0 || preview.getPreviewHeight() <= 0)) {
-                            ((PostGalleryBaseGalleryTypeViewHolder) holder).adapter.setMaxPreviewHeight(getMaxPreviewHeight());
+                            ((PostGalleryBaseGalleryTypeViewHolder) holder).adapter.setMaxPreviewHeight(getMaxPreviewHeight(), true);
                             ((PostGalleryBaseGalleryTypeViewHolder) holder).adapter.setRatio(SQUARE_PREVIEW_RATIO);
                         } else {
-                            ((PostGalleryBaseGalleryTypeViewHolder) holder).adapter.setMaxPreviewHeight(0);
+                            ((PostGalleryBaseGalleryTypeViewHolder) holder).adapter.setMaxPreviewHeight(getMaxFeedImageHeight(), false);
                                 ((PostGalleryBaseGalleryTypeViewHolder) holder).adapter.setRatio((float) preview.getPreviewHeight() / preview.getPreviewWidth());
                         }
                     } else {
-                        ((PostGalleryBaseGalleryTypeViewHolder) holder).adapter.setMaxPreviewHeight(getMaxPreviewHeight());
+                        ((PostGalleryBaseGalleryTypeViewHolder) holder).adapter.setMaxPreviewHeight(getMaxPreviewHeight(), true);
                             ((PostGalleryBaseGalleryTypeViewHolder) holder).adapter.setRatio(SQUARE_PREVIEW_RATIO);
                     }
                     // No tile box: this layout's columns are only measured once laid out, so the
@@ -1900,8 +1901,8 @@ public class PostRecyclerViewAdapter extends PagingDataAdapter<Post, RecyclerVie
      * Size a preview from the dimensions Reddit reported for it, the behaviour when "Fixed Height
      * in Card" is off. See {@link PostCardPreviewStyle#ratioShape}.
      */
-    private static void setPreviewRatio(AspectRatioGifImageView imageView, Post.Preview preview) {
-        PostCardPreviewStyle.ratioShape(imageView, preview);
+    private void setPreviewRatio(AspectRatioGifImageView imageView, Post.Preview preview) {
+        PostCardPreviewStyle.ratioShape(imageView, preview, getMaxFeedImageHeight());
     }
 
     /**
@@ -2073,6 +2074,10 @@ public class PostRecyclerViewAdapter extends PagingDataAdapter<Post, RecyclerVie
 
     private int getMaxPreviewHeight() {
         return mActivity.getResources().getDisplayMetrics().heightPixels / 2;
+    }
+
+    private int getMaxFeedImageHeight() {
+        return mActivity.getResources().getDisplayMetrics().heightPixels;
     }
 
     @Nullable
@@ -2399,7 +2404,7 @@ public class PostRecyclerViewAdapter extends PagingDataAdapter<Post, RecyclerVie
     private RequestBuilder<Drawable> cardPreviewRequest(Post.Preview preview, boolean blurImage, boolean crop) {
         int width = cardPreviewWidthPx();
         int height = PostCardPreviewStyle.previewHeightPx(preview, mFixedHeightPreviewInCard,
-                getMaxPreviewHeight(), width);
+                getMaxPreviewHeight(), width, getMaxFeedImageHeight());
         RequestBuilder<Drawable> builder = mGlide.load(preview.getPreviewUrl());
         if (blurImage) {
             builder = builder.apply(RequestOptions.bitmapTransform(new BlurTransformation(50, 10)));
@@ -2727,7 +2732,7 @@ public class PostRecyclerViewAdapter extends PagingDataAdapter<Post, RecyclerVie
         }
         int width = cardPreviewWidthPx();
         int height = PostCardPreviewStyle.previewHeightPx(preview, mFixedHeightPreviewInCard,
-                getMaxPreviewHeight(), width);
+                getMaxPreviewHeight(), width, getMaxFeedImageHeight());
         if (width <= 0 || height <= 0) {
             // The feed has not been laid out yet, so the row would not decode to a known box
             // either and a preload could only miss.
@@ -2857,7 +2862,7 @@ public class PostRecyclerViewAdapter extends PagingDataAdapter<Post, RecyclerVie
             return Math.min(widthPx, getMaxPreviewHeight());
         }
         return PostCardPreviewStyle.previewHeightPx(preview, mFixedHeightPreviewInCard,
-                getMaxPreviewHeight(), widthPx);
+                getMaxPreviewHeight(), widthPx, getMaxFeedImageHeight());
     }
 
     /**

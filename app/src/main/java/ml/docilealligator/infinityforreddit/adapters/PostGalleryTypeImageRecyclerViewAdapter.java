@@ -52,6 +52,7 @@ public class PostGalleryTypeImageRecyclerViewAdapter extends RecyclerView.Adapte
     private boolean blurImage;
     private float ratio;
     private int maxPreviewHeight;
+    private boolean cropToFill;
     private final boolean showCaption;
     private boolean isGridLayout;
     // Whether this post is eligible to animate its gifs at all: Video Autoplay is on (and, on the
@@ -130,7 +131,7 @@ public class PostGalleryTypeImageRecyclerViewAdapter extends RecyclerView.Adapte
             // maxPreviewHeight is set alongside the square ratio and left at 0 otherwise, so it
             // distinguishes the two.
             holder.binding.imageViewItemGalleryImageInPostFeed.setScaleType(
-                    maxPreviewHeight > 0 ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+                    cropToFill ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
             holder.binding.imageViewItemGalleryImageInPostFeed.setRatioMaxHeight(maxPreviewHeight);
             holder.binding.imageViewItemGalleryImageInPostFeed.setRatio(ratio);
         }
@@ -446,7 +447,7 @@ public class PostGalleryTypeImageRecyclerViewAdapter extends RecyclerView.Adapte
 
     // Whether a row-layout tile is the square that crops to fill (CENTER_CROP in onBindViewHolder).
     private boolean cropsTile() {
-        return maxPreviewHeight > 0;
+        return cropToFill;
     }
 
     // Whether the host gave the tile at position its box ahead of layout.
@@ -674,12 +675,20 @@ public class PostGalleryTypeImageRecyclerViewAdapter extends RecyclerView.Adapte
     }
 
     /**
-     * @param maxPreviewHeight ceiling in pixels for a tile's height, or {@code 0} for none. Only
-     *                         the square preview needs one -- a tile sized from the image's own
-     *                         ratio is already the shape the caller asked for.
+     * @param maxPreviewHeight ceiling in pixels for a tile's height, or {@code 0} for none.
      */
     public void setMaxPreviewHeight(int maxPreviewHeight) {
+        setMaxPreviewHeight(maxPreviewHeight, maxPreviewHeight > 0);
+    }
+
+    /**
+     * @param maxPreviewHeight ceiling in pixels for a tile's height, or {@code 0} for none.
+     * @param cropToFill       whether the tile crops to fill its box ({@code CENTER_CROP}) rather
+     *                         than fitting inside it ({@code FIT_CENTER}).
+     */
+    public void setMaxPreviewHeight(int maxPreviewHeight, boolean cropToFill) {
         this.maxPreviewHeight = maxPreviewHeight;
+        this.cropToFill = cropToFill;
     }
 
     public void setIsGridLayout(boolean isGridLayout) {

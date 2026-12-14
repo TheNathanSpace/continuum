@@ -1705,6 +1705,7 @@
     <string name="create_default_post_filter_message">This filter will be set as your default for \"Filter this subreddit\" and applied to all feeds.</string>
     <string name="create_new_post_filter_action">Create new filter</string>
     <string name="default_post_filter_suggested_name">Filtered Subreddits</string>
+    <string name="delete_post_filter_dialog_message">Are you sure you want to delete \"%1$s\"?</string>
 
     <string name="choose_a_user">Choose a user</string>
 

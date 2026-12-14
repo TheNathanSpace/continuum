@@ -231,6 +231,59 @@ class PostCardPreviewStyleTest {
         assertEquals(2404, measuredHeight(imageView))
     }
 
+    @Test
+    fun `tall feed images are capped to screen height and fitted without cropping`() {
+        val imageView = cardImageView()
+        val tallPost = post(Post.IMAGE_TYPE).apply {
+            previews = arrayListOf(Post.Preview("https://preview.redd.it/tall.jpg", 1080, 4000, "", ""))
+        }
+        val normalPost = post(Post.IMAGE_TYPE).apply {
+            previews = arrayListOf(Post.Preview("https://preview.redd.it/normal.jpg", 1080, 1200, "", ""))
+        }
+        val screenHeight = 1920
+
+        // First bind as a cropped square so we also prove recycling resets scaleType.
+        PostCardPreviewStyle.applyPreviewShape(
+            imageView, normalPost.previews[0], normalPost, fixedHeightInCard = true,
+            autoplay = false, maxPreviewHeight = MAX_PREVIEW_HEIGHT,
+            maxRatioPreviewHeight = screenHeight,
+        )
+        assertEquals(ImageView.ScaleType.CENTER_CROP, imageView.scaleType)
+
+        // Tall natural-ratio image is capped at screenHeight and fitted without cropping.
+        PostCardPreviewStyle.applyPreviewShape(
+            imageView, tallPost.previews[0], tallPost, fixedHeightInCard = false,
+            autoplay = false, maxPreviewHeight = MAX_PREVIEW_HEIGHT,
+            maxRatioPreviewHeight = screenHeight,
+        )
+        assertEquals(screenHeight, measuredHeight(imageView))
+        assertEquals(ImageView.ScaleType.FIT_CENTER, imageView.scaleType)
+        assertEquals(
+            screenHeight,
+            PostCardPreviewStyle.previewHeightPx(
+                tallPost.previews[0], fixedHeightInCard = false,
+                maxPreviewHeight = MAX_PREVIEW_HEIGHT, widthPx = COLUMN_WIDTH,
+                maxRatioPreviewHeight = screenHeight,
+            ),
+        )
+
+        // Shorter natural-ratio image keeps its exact natural height.
+        PostCardPreviewStyle.applyPreviewShape(
+            imageView, normalPost.previews[0], normalPost, fixedHeightInCard = false,
+            autoplay = false, maxPreviewHeight = MAX_PREVIEW_HEIGHT,
+            maxRatioPreviewHeight = screenHeight,
+        )
+        assertEquals(1200, measuredHeight(imageView))
+        assertEquals(
+            1200,
+            PostCardPreviewStyle.previewHeightPx(
+                normalPost.previews[0], fixedHeightInCard = false,
+                maxPreviewHeight = MAX_PREVIEW_HEIGHT, widthPx = COLUMN_WIDTH,
+                maxRatioPreviewHeight = screenHeight,
+            ),
+        )
+    }
+
     private fun shape(imageView: AspectRatioGifImageView, post: Post, fixedHeightInCard: Boolean) {
         PostCardPreviewStyle.applyPreviewShape(
             imageView, post.previews[0], post, fixedHeightInCard,

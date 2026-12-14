@@ -75,6 +75,7 @@ jobs:
           ./gradlew :app:testDebugUnitTest \
             --tests "ml.docilealligator.infinityforreddit.multireddit.*" \
             --tests "ml.docilealligator.infinityforreddit.postfilter.*" \
+            --tests "ml.docilealligator.infinityforreddit.adapters.PostCardPreviewStyleTest" \
             --stacktrace
 
   release:

@@ -321,12 +321,19 @@ public class PostFilterPreferenceActivity extends BaseActivity {
 
 
     public void deletePostFilter(PostFilter postFilter) {
-        DefaultPostFilterPreferences.onFilterDeleted(sharedPreferences, accountName, postFilter.name);
-        if (adapter != null) {
-            adapter.setDefaultPostFilterName(
-                    DefaultPostFilterPreferences.getDefaultFilterName(sharedPreferences, accountName));
-        }
-        DeletePostFilter.deletePostFilter(redditDataRoomDatabase, executor, postFilter);
+        new MaterialAlertDialogBuilder(this, R.style.MaterialAlertDialogTheme)
+                .setTitle(R.string.delete)
+                .setMessage(getString(R.string.delete_post_filter_dialog_message, postFilter.name))
+                .setPositiveButton(R.string.delete, (dialogInterface, i) -> {
+                    DefaultPostFilterPreferences.onFilterDeleted(sharedPreferences, accountName, postFilter.name);
+                    if (adapter != null) {
+                        adapter.setDefaultPostFilterName(
+                                DefaultPostFilterPreferences.getDefaultFilterName(sharedPreferences, accountName));
+                    }
+                    DeletePostFilter.deletePostFilter(redditDataRoomDatabase, executor, postFilter);
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     @Override

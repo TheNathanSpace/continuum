@@ -126,11 +126,13 @@ object PostCardPreviewStyle {
      * scale type, never the measured box.
      */
     @JvmStatic
+    @JvmOverloads
     fun previewHeightPx(
         preview: Post.Preview,
         fixedHeightInCard: Boolean,
         maxPreviewHeight: Int,
         widthPx: Int,
+        maxRatioPreviewHeight: Int = 0,
     ): Int {
         if (widthPx <= 0) {
             return 0
@@ -138,8 +140,8 @@ object PostCardPreviewStyle {
         val square = squarePreview(preview, fixedHeightInCard)
         val ratio = if (square) SQUARE_PREVIEW_RATIO else preview.previewHeight.toFloat() / preview.previewWidth
         val height = (widthPx * ratio).toInt()
-        // Only a squared preview carries the cap; ratioShape clears it. Mirrors setRatioMaxHeight.
-        return if (square && maxPreviewHeight > 0) minOf(height, maxPreviewHeight) else height
+        val cap = if (square) maxPreviewHeight else maxRatioPreviewHeight
+        return if (cap > 0) minOf(height, cap) else height
     }
 
     /**
@@ -149,8 +151,11 @@ object PostCardPreviewStyle {
      *
      * [maxPreviewHeight] is the ceiling a squared preview is clamped to -- half the feed's visible
      * height, so a square preview in a wide column cannot come out taller than the screen.
+     * [maxRatioPreviewHeight] is the optional ceiling for natural-ratio previews (e.g. full screen
+     * height in a scrolling feed, so very tall images cannot exceed the phone's screen).
      */
     @JvmStatic
+    @JvmOverloads
     fun applyPreviewShape(
         imageView: AspectRatioGifImageView,
         preview: Post.Preview,
@@ -158,11 +163,12 @@ object PostCardPreviewStyle {
         fixedHeightInCard: Boolean,
         autoplay: Boolean,
         maxPreviewHeight: Int,
+        maxRatioPreviewHeight: Int = 0,
     ) {
         if (squarePreview(preview, fixedHeightInCard)) {
             squareShape(imageView, letterboxSquare(post, autoplay), maxPreviewHeight)
         } else {
-            ratioShape(imageView, preview)
+            ratioShape(imageView, preview, maxRatioPreviewHeight)
         }
     }
 
@@ -195,12 +201,19 @@ object PostCardPreviewStyle {
 
     /**
      * Sizes a preview from the dimensions Reddit reported for it, the behaviour when "Fixed Height
-     * in Card" is off. Clears the square preview's height cap, which would otherwise crop whatever
-     * post this recycled view holds next.
+     * in Card" is off. Optionally caps height at [maxRatioPreviewHeight] (e.g. screen height in a
+     * scrolling feed) and resets scale type to [ImageView.ScaleType.FIT_CENTER] so a tall capped
+     * image fits cleanly without cropping and a recycled squared view does not keep `CENTER_CROP`.
      */
     @JvmStatic
-    fun ratioShape(imageView: AspectRatioGifImageView, preview: Post.Preview) {
-        imageView.setRatioMaxHeight(0)
+    @JvmOverloads
+    fun ratioShape(
+        imageView: AspectRatioGifImageView,
+        preview: Post.Preview,
+        maxRatioPreviewHeight: Int = 0,
+    ) {
+        imageView.scaleType = ImageView.ScaleType.FIT_CENTER
+        imageView.setRatioMaxHeight(maxRatioPreviewHeight)
         imageView.setRatio(preview.previewHeight.toFloat() / preview.previewWidth)
     }
 }
