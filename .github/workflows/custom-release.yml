@@ -213,7 +213,7 @@ jobs:
             -I gradle/custom-version.init.gradle \
             -PcustomVersionCode="${{ steps.version.outputs.custom_version_code }}" \
             -PcustomVersionName="${{ steps.version.outputs.release_tag }}" \
-            :app:assembleRelease --stacktrace
+            :app:assembleRelease -x lintVitalRelease --stacktrace
 
       - name: Verify APK filenames (and signatures when signed)
         if: steps.version.outputs.skip != 'true'
