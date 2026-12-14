@@ -1,0 +1,21 @@
+// Overrides app versionCode and versionName at build time when CI passes
+// -PcustomVersionCode=... and -PcustomVersionName=..., without modifying
+// upstream's app/build.gradle (avoiding merge conflicts on every upstream release).
+gradle.beforeProject { proj ->
+    proj.plugins.withId('com.android.application') {
+        if (proj.hasProperty('customVersionCode')) {
+            int overrideCode = proj.property('customVersionCode').toInteger()
+            String overrideName = proj.hasProperty('customVersionName')
+                    ? proj.property('customVersionName').toString()
+                    : null
+            proj.androidComponents.onVariants(proj.androidComponents.selector().all()) { variant ->
+                variant.outputs.each { output ->
+                    output.versionCode.set(overrideCode)
+                    if (overrideName != null && !overrideName.isEmpty()) {
+                        output.versionName.set(overrideName)
+                    }
+                }
+            }
+        }
+    }
+}

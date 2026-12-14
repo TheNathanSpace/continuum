@@ -1,0 +1,123 @@
+name: Sync Upstream Releases
+
+on:
+  schedule:
+    # Check daily at 06:00 UTC for new cygnusx-1-org/continuum releases
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Optional upstream tag or branch to merge (defaults to latest stable release)"
+        type: string
+        default: ""
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Check & Merge Upstream Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    outputs:
+      synced: ${{ steps.merge.outputs.synced }}
+      upstream_tag: ${{ steps.resolve.outputs.upstream_tag }}
+    steps:
+      - name: Checkout fork (full history & tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve latest upstream release
+        id: resolve
+        env:
+          INPUT_REF: ${{ inputs.upstream_ref || '' }}
+        run: |
+          git remote add upstream https://github.com/cygnusx-1-org/continuum.git
+          git fetch upstream --tags --prune
+
+          if [ -n "$INPUT_REF" ]; then
+            TARGET_REF="$INPUT_REF"
+          else
+            TARGET_REF="$(curl -fsSL -H 'Accept: application/vnd.github+json' \
+              https://api.github.com/repos/cygnusx-1-org/continuum/releases/latest \
+              | python3 -c 'import sys, json; print(json.load(sys.stdin)["tag_name"])')"
+          fi
+
+          if [ -z "$TARGET_REF" ]; then
+            echo "Could not determine upstream release tag." >&2
+            exit 1
+          fi
+
+          if git rev-parse --verify "refs/tags/${TARGET_REF}" >/dev/null 2>&1; then
+            GIT_REF="refs/tags/${TARGET_REF}"
+          elif git rev-parse --verify "refs/remotes/upstream/${TARGET_REF}" >/dev/null 2>&1; then
+            GIT_REF="refs/remotes/upstream/${TARGET_REF}"
+          else
+            echo "Upstream ref '${TARGET_REF}' not found." >&2
+            exit 1
+          fi
+
+          echo "upstream_tag=${TARGET_REF}" >> "$GITHUB_OUTPUT"
+          echo "git_ref=${GIT_REF}" >> "$GITHUB_OUTPUT"
+          echo "Latest upstream target: ${TARGET_REF} (${GIT_REF})"
+
+      - name: Merge upstream into master
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ steps.resolve.outputs.upstream_tag }}
+          GIT_REF: ${{ steps.resolve.outputs.git_ref }}
+        run: |
+          if git merge-base --is-ancestor "$GIT_REF" HEAD; then
+            echo "synced=false" >> "$GITHUB_OUTPUT"
+            echo "Already up to date with upstream ${UPSTREAM_TAG}."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git merge --no-edit "$GIT_REF" -m "Merge upstream Continuum ${UPSTREAM_TAG}"; then
+            CONFLICTS="$(git diff --name-only --diff-filter=U | sed 's/^/- `/' | sed 's/$/`/')"
+            git merge --abort || true
+            echo "synced=false" >> "$GITHUB_OUTPUT"
+
+            TITLE="Upstream sync conflict for ${UPSTREAM_TAG}"
+            BODY="$(printf 'Automatic merge of upstream `cygnusx-1-org/continuum` `%s` into `master` hit merge conflicts.\n\n### Conflicting files\n%s\n\n### How to resolve locally\n```bash\ngit fetch upstream --tags\ngit checkout master\ngit merge %s\n# resolve conflicts, commit, then push:\ngit push origin master\n```\n\nPushing the resolved merge to `master` will automatically trigger **Custom Build & Release**.\n' "$UPSTREAM_TAG" "$CONFLICTS" "$UPSTREAM_TAG")"
+            EXISTING_ISSUE="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq '.[0].number // empty')"
+            if [ -n "$EXISTING_ISSUE" ]; then
+              gh issue comment "$EXISTING_ISSUE" --body "$(printf 'Re-checked upstream `%s`; conflicts still remain:\n\n%s' "$UPSTREAM_TAG" "$CONFLICTS")"
+            else
+              gh issue create --title "$TITLE" --body "$BODY"
+            fi
+            echo "::warning::Merge conflict with upstream ${UPSTREAM_TAG}; opened/updated tracking issue."
+            exit 0
+          fi
+
+          if ! git push origin HEAD:master; then
+            echo "synced=false" >> "$GITHUB_OUTPUT"
+            TITLE="Manual push required for upstream ${UPSTREAM_TAG}"
+            BODY="$(printf 'Merged upstream `%s` cleanly, but GitHub Actions could not push the merge commit (typically because upstream modified a file under `.github/workflows/`, which `GITHUB_TOKEN` cannot update).\n\nRun locally:\n```bash\ngit fetch upstream --tags\ngit checkout master\ngit merge %s\ngit push origin master\n```\n' "$UPSTREAM_TAG" "$UPSTREAM_TAG")"
+            EXISTING_ISSUE="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq '.[0].number // empty')"
+            if [ -z "$EXISTING_ISSUE" ]; then
+              gh issue create --title "$TITLE" --body "$BODY"
+            fi
+            echo "::warning::Could not push merge commit automatically; opened tracking issue."
+            exit 0
+          fi
+
+          echo "synced=true" >> "$GITHUB_OUTPUT"
+          echo "Successfully merged and pushed upstream ${UPSTREAM_TAG}."
+
+  release:
+    name: Build & Publish Mirrored Release
+    needs: sync
+    if: needs.sync.outputs.synced == 'true'
+    uses: ./.github/workflows/custom-release.yml
+    secrets: inherit
+    with:
+      upstream_tag: ${{ needs.sync.outputs.upstream_tag }}

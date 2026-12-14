@@ -1,0 +1,310 @@
+name: Custom Build & Release
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      force_release:
+        description: "Publish a new release even if HEAD is already tagged"
+        type: boolean
+        default: false
+      upstream_tag:
+        description: "Optional upstream release tag to reference in release notes"
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      force_release:
+        type: boolean
+        default: false
+      upstream_tag:
+        type: string
+        default: ""
+
+concurrency:
+  group: custom-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify (Compile + NullAway + Unit Tests)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          path: continuum
+          ref: ${{ github.event_name == 'workflow_call' && 'master' || '' }}
+
+      - name: Checkout shipped subreddit lists
+        uses: actions/checkout@v4
+        with:
+          repository: cygnusx-1-org/subreddit-lists
+          path: subreddit-lists
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Install Android SDK 37
+        shell: bash
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n1)"
+          (yes || true) | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Compile debug (Java, Kotlin, Error Prone, NullAway)
+        working-directory: continuum
+        run: ./gradlew :app:compileDebugJavaWithJavac --stacktrace
+
+      - name: Run unit tests (custom features & post filters)
+        working-directory: continuum
+        run: |
+          ./gradlew :app:testDebugUnitTest \
+            --tests "ml.docilealligator.infinityforreddit.multireddit.*" \
+            --tests "ml.docilealligator.infinityforreddit.postfilter.*" \
+            --stacktrace
+
+  release:
+    name: Build Signed APKs & Publish Release
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check signing secrets
+        id: check_secrets
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$SIGNING_KEY_ALIAS" ] || [ -z "$SIGNING_KEY_PASSWORD" ] || [ -z "$SIGNING_STORE_PASSWORD" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Release skipped: signing secrets not configured yet"
+              echo ""
+              echo "Add these 4 repository secrets under **Settings → Secrets and variables → Actions**, then re-run this workflow (or run it manually via **Actions → Custom Build & Release → Run workflow**):"
+              echo "- \`SIGNING_KEYSTORE_BASE64\`"
+              echo "- \`SIGNING_KEY_ALIAS\`"
+              echo "- \`SIGNING_KEY_PASSWORD\`"
+              echo "- \`SIGNING_STORE_PASSWORD\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Release signing secrets are not configured yet; skipping GitHub Release publish."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout fork (full history & tags)
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: continuum
+          ref: ${{ github.event_name == 'workflow_call' && 'master' || '' }}
+          fetch-depth: 0
+
+      - name: Checkout shipped subreddit lists
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: cygnusx-1-org/subreddit-lists
+          path: subreddit-lists
+
+      - name: Determine release version
+        if: steps.check_secrets.outputs.configured == 'true'
+        id: version
+        working-directory: continuum
+        env:
+          FORCE_RELEASE: ${{ inputs.force_release || false }}
+          INPUT_UPSTREAM_TAG: ${{ inputs.upstream_tag || '' }}
+        run: |
+          UPSTREAM_VERSION="$(grep -E '^[[:space:]]*versionName[[:space:]]*"' app/build.gradle | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          UPSTREAM_CODE="$(grep -E '^[[:space:]]*versionCode[[:space:]]+[0-9]+' app/build.gradle | head -n1 | awk '{print $2}')"
+          if [ -z "$UPSTREAM_VERSION" ] || [ -z "$UPSTREAM_CODE" ]; then
+            echo "Failed to parse versionName/versionCode from app/build.gradle" >&2
+            exit 1
+          fi
+
+          EXISTING_HEAD_TAG="$(git tag --points-at HEAD --list "${UPSTREAM_VERSION}-custom.*" | sort -V | tail -n1)"
+          if [ -n "$EXISTING_HEAD_TAG" ] && [ "$FORCE_RELEASE" != "true" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "HEAD already has release tag ${EXISTING_HEAD_TAG}; skipping duplicate release."
+            exit 0
+          fi
+
+          MAX_REV=0
+          while IFS= read -r tag; do
+            rev="${tag##*.}"
+            if [[ "$rev" =~ ^[0-9]+$ ]] && [ "$rev" -gt "$MAX_REV" ]; then
+              MAX_REV="$rev"
+            fi
+          done < <(git tag --list "${UPSTREAM_VERSION}-custom.*")
+
+          NEXT_REV=$((MAX_REV + 1))
+          if [ "$NEXT_REV" -ge 100 ]; then
+            echo "Custom revision exceeded 99 for upstream version ${UPSTREAM_VERSION}" >&2
+            exit 1
+          fi
+
+          RELEASE_TAG="${UPSTREAM_VERSION}-custom.${NEXT_REV}"
+          CUSTOM_VERSION_CODE=$((UPSTREAM_CODE * 100 + NEXT_REV))
+          UPSTREAM_TAG="${INPUT_UPSTREAM_TAG:-$UPSTREAM_VERSION}"
+
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "upstream_version=${UPSTREAM_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "upstream_tag=${UPSTREAM_TAG}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "custom_version_code=${CUSTOM_VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Planned release: tag=${RELEASE_TAG}, versionCode=${CUSTOM_VERSION_CODE} (upstream ${UPSTREAM_VERSION} / ${UPSTREAM_CODE})"
+
+      - name: Set up JDK 25
+        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Install Android SDK 37
+        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+        shell: bash
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n1)"
+          (yes || true) | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Set up Gradle
+        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Configure release signing
+        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+        working-directory: continuum
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+        run: |
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > release.jks
+          printf 'storeFile=%s/release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$PWD" "$SIGNING_STORE_PASSWORD" "$SIGNING_KEY_ALIAS" "$SIGNING_KEY_PASSWORD" \
+            > keystore.properties
+
+      - name: Build signed release APKs
+        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+        working-directory: continuum
+        run: |
+          ./gradlew \
+            -I gradle/custom-version.init.gradle \
+            -PcustomVersionCode="${{ steps.version.outputs.custom_version_code }}" \
+            -PcustomVersionName="${{ steps.version.outputs.release_tag }}" \
+            :app:assembleRelease --stacktrace
+
+      - name: Verify APK filenames and signatures
+        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+        working-directory: continuum
+        run: |
+          TAG="${{ steps.version.outputs.release_tag }}"
+          APK_DIR="app/build/outputs/apk/release"
+          ARM64="${APK_DIR}/continuum-arm64-v8a-${TAG}.apk"
+          ARMEABI="${APK_DIR}/continuum-armeabi-v7a-${TAG}.apk"
+          ls -la "$APK_DIR"
+          test -f "$ARM64"
+          test -f "$ARMEABI"
+          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$APKSIGNER" verify --print-certs "$ARM64"
+          "$APKSIGNER" verify --print-certs "$ARMEABI"
+
+      - name: Build release notes
+        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+        working-directory: continuum
+        env:
+          UPSTREAM_TAG: ${{ steps.version.outputs.upstream_tag }}
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+          CUSTOM_VERSION_CODE: ${{ steps.version.outputs.custom_version_code }}
+        run: |
+          python3 - <<'PY' > /tmp/release_notes.md
+          import json, os, subprocess, urllib.request
+
+          upstream_tag = os.environ["UPSTREAM_TAG"]
+          release_tag = os.environ["RELEASE_TAG"]
+          version_code = os.environ["CUSTOM_VERSION_CODE"]
+
+          lines = [
+              f"Custom build of [Continuum](https://github.com/cygnusx-1-org/continuum) based on upstream `{upstream_tag}` (`versionCode {version_code}`).",
+              "",
+          ]
+
+          # Include custom commits since the previous custom tag or upstream tag
+          prev_tag = ""
+          res = subprocess.run(["git", "tag", "--list", "*-custom.*", "--sort=-v:refname"], capture_output=True, text=True)
+          tags = [t.strip() for t in res.stdout.splitlines() if t.strip()]
+          if tags:
+              prev_tag = tags[0]
+          elif subprocess.run(["git", "rev-parse", "--verify", f"refs/tags/{upstream_tag}"], capture_output=True).returncode == 0:
+              prev_tag = upstream_tag
+
+          if prev_tag:
+              log = subprocess.run(
+                  ["git", "log", "--no-merges", "--pretty=format:- %s (%h)", f"{prev_tag}..HEAD"],
+                  capture_output=True, text=True
+              ).stdout.strip()
+              if log:
+                  lines += [f"### Changes since `{prev_tag}`", "", log, ""]
+
+          # Fetch upstream release notes if available
+          try:
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/cygnusx-1-org/continuum/releases/tags/{upstream_tag}",
+                  headers={"Accept": "application/vnd.github+json", "User-Agent": "custom-continuum-ci"},
+              )
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  data = json.load(resp)
+              body = (data.get("body") or "").strip()
+              if body:
+                  lines += [f"### Upstream Continuum `{upstream_tag}` notes", "", body, ""]
+          except Exception:
+              pass
+
+          print("\n".join(lines).strip())
+          PY
+          cat /tmp/release_notes.md
+
+      - name: Tag and publish GitHub Release
+        if: steps.check_secrets.outputs.configured == 'true' && steps.version.outputs.skip != 'true'
+        working-directory: continuum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.release_tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin "refs/tags/$TAG"
+          APK_DIR="app/build/outputs/apk/release"
+          gh release create "$TAG" \
+            "${APK_DIR}/continuum-arm64-v8a-${TAG}.apk" \
+            "${APK_DIR}/continuum-armeabi-v7a-${TAG}.apk" \
+            --title "Continuum Custom ${TAG}" \
+            --notes-file /tmp/release_notes.md
+
+      - name: Clean up signing files
+        if: always()
+        working-directory: continuum
+        run: rm -f release.jks keystore.properties /tmp/release_notes.md
