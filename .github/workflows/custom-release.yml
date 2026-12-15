@@ -6,6 +6,7 @@ on:
       - master
     paths-ignore:
       - "CUSTOM_CHANGES.md"
+      - ".github/workflows/**"
   pull_request:
     branches:
       - master
@@ -272,7 +273,7 @@ jobs:
           CUSTOM_VERSION_CODE: ${{ steps.version.outputs.custom_version_code }}
         run: |
           python3 - <<'PY' > /tmp/release_notes.md
-          import json, os, subprocess, urllib.request
+          import json, os, pathlib, subprocess, urllib.request
 
           upstream_tag = os.environ["UPSTREAM_TAG"]
           release_tag = os.environ["RELEASE_TAG"]
@@ -282,6 +283,23 @@ jobs:
               f"Custom build of [Continuum](https://github.com/cygnusx-1-org/continuum) based on upstream `{upstream_tag}` (`versionCode {version_code}`).",
               "",
           ]
+
+          custom_changes = pathlib.Path("CUSTOM_CHANGES.md")
+          if custom_changes.exists():
+              section = []
+              in_features = False
+              for raw in custom_changes.read_text(encoding="utf-8").splitlines():
+                  if raw.startswith("## Custom Features"):
+                      in_features = True
+                      section.append(raw)
+                      continue
+                  if in_features and raw.startswith("## "):
+                      break
+                  if in_features:
+                      section.append(raw)
+              feature_text = "\n".join(section).strip()
+              if feature_text:
+                  lines += [feature_text, ""]
 
           prev_tag = ""
           res = subprocess.run(["git", "tag", "--list", "*-custom.*", "--sort=-v:refname"], capture_output=True, text=True)
