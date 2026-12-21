@@ -94,6 +94,7 @@ public class ViewRedditGalleryImageOrGifFragment extends Fragment {
     private boolean isFallback = false;
     private Handler handler;
     private int currentRotation = 0; // Track current rotation in degrees (0, 90, 180, 270)
+    private boolean captionTextOrUrlIsNotEmpty;
     private FragmentViewRedditGalleryImageOrGifBinding binding;
     ViewGalleryViewModel viewGalleryViewModel;
 
@@ -205,16 +206,12 @@ public class ViewRedditGalleryImageOrGifFragment extends Fragment {
         String captionUrl = media.captionUrl;
         boolean captionIsEmpty = TextUtils.isEmpty(caption);
         boolean captionUrlIsEmpty = TextUtils.isEmpty(captionUrl);
-        boolean captionTextOrUrlIsNotEmpty = !captionIsEmpty || !captionUrlIsEmpty;
+        captionTextOrUrlIsNotEmpty = !captionIsEmpty || !captionUrlIsEmpty;
 
         binding.imageViewViewRedditGalleryImageOrGifFragment.setOnClickListener(view -> {
             if (activity.isActionBarHidden()) {
                 activity.getWindow().getDecorView().setSystemUiVisibility(0);
                 activity.setActionBarHidden(false);
-                binding.bottomAppBarMenuViewRedditGalleryImageOrGifFragment.setVisibility(View.VISIBLE);
-                if (captionTextOrUrlIsNotEmpty) {
-                    binding.captionLayoutViewRedditGalleryImageOrGifFragment.setVisibility(View.VISIBLE);
-                }
             } else {
                 hideAppBar();
             }
@@ -228,7 +225,6 @@ public class ViewRedditGalleryImageOrGifFragment extends Fragment {
             loadImage();
         });
 
-        binding.bottomAppBarMenuViewRedditGalleryImageOrGifFragment.setVisibility(View.VISIBLE);
         if (media.mediaType == Post.Gallery.TYPE_GIF) {
             binding.titleTextViewViewRedditGalleryImageOrGifFragment.setText(getString(R.string.view_reddit_gallery_activity_gif_label,
                     getArguments().getInt(EXTRA_INDEX) + 1, getArguments().getInt(EXTRA_MEDIA_COUNT)));
@@ -300,7 +296,16 @@ public class ViewRedditGalleryImageOrGifFragment extends Fragment {
             binding.captionLayoutViewRedditGalleryImageOrGifFragment.setVisibility(View.GONE);
         }
 
+        // Caption setup above decides whether this page has a caption. Apply the album's
+        // shared hidden state after that, so a page created while the options are hidden
+        // does not flash them back on.
+        applyChromeVisibility(activity.isActionBarHidden());
+
         viewGalleryViewModel = new ViewModelProvider(requireActivity()).get(ViewGalleryViewModel.class);
+        // Other pages in this album share the hidden state. Without this, swiping away from a
+        // page whose options were hidden brings the next page up with its bar showing.
+        viewGalleryViewModel.getChromeHidden().observe(getViewLifecycleOwner(), hidden ->
+                applyChromeVisibility(Boolean.TRUE.equals(hidden)));
         viewGalleryViewModel.getInsets().observe(getViewLifecycleOwner(), insets -> {
             ViewGroup.LayoutParams lp = binding.bottomNavigationViewRedditGalleryImageOrGifFragment.getLayoutParams();
             if (lp instanceof ViewGroup.MarginLayoutParams) {
@@ -355,8 +360,21 @@ public class ViewRedditGalleryImageOrGifFragment extends Fragment {
                         | View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_IMMERSIVE);
         activity.setActionBarHidden(true);
-        binding.bottomAppBarMenuViewRedditGalleryImageOrGifFragment.setVisibility(View.GONE);
-        binding.captionLayoutViewRedditGalleryImageOrGifFragment.setVisibility(View.GONE);
+    }
+
+    private void applyChromeVisibility(boolean hidden) {
+        if (binding == null) {
+            return;
+        }
+        if (hidden) {
+            binding.bottomAppBarMenuViewRedditGalleryImageOrGifFragment.setVisibility(View.GONE);
+            binding.captionLayoutViewRedditGalleryImageOrGifFragment.setVisibility(View.GONE);
+        } else {
+            binding.bottomAppBarMenuViewRedditGalleryImageOrGifFragment.setVisibility(View.VISIBLE);
+            if (captionTextOrUrlIsNotEmpty) {
+                binding.captionLayoutViewRedditGalleryImageOrGifFragment.setVisibility(View.VISIBLE);
+            }
+        }
     }
 
     private void loadImage() {
@@ -661,6 +679,7 @@ public class ViewRedditGalleryImageOrGifFragment extends Fragment {
         } else {
             activity.getWindow().getDecorView().setSystemUiVisibility(0);
         }
+        applyChromeVisibility(activity.isActionBarHidden());
     }
 
     @Override

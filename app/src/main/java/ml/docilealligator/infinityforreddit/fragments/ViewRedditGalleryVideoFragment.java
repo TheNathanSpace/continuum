@@ -97,6 +97,7 @@ public class ViewRedditGalleryVideoFragment extends Fragment {
     private ViewRedditGalleryVideoFragmentBindingAdapter binding;
     private int currentRotation = 0; // Track current rotation in degrees (0, 90, 180, 270)
     private @Nullable View rotatableVideoView; // The video surface to rotate (excludes playback controls)
+    private boolean applyingChrome;
     ViewGalleryViewModel viewGalleryViewModel;
 
     public ViewRedditGalleryVideoFragment() {
@@ -121,7 +122,19 @@ public class ViewRedditGalleryVideoFragment extends Fragment {
 
         galleryVideo = Objects.requireNonNull(requireArguments().getParcelable(EXTRA_REDDIT_GALLERY_VIDEO));
 
+        // Hold off the listener until the page has matched the album's chrome state. PlayerView
+        // reports the controller as visible as soon as it is attached, and that report must not
+        // clear a hide the user already asked for on another page.
+        applyingChrome = true;
         binding.getPlayerView().setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
+            // Programmatic hide/show while matching the album's shared chrome state must not
+            // rewrite that state. A video page created while the options are hidden would
+            // otherwise report its controller as visible and bring the bar back for every page.
+            // Only the page the user is looking at can change the shared state. An offscreen
+            // video page showing its controller on its own must not bring the options back.
+            if (applyingChrome || !isResumed()) {
+                return;
+            }
             switch (visibility) {
                 case View.GONE:
                     activity.getWindow().getDecorView().setSystemUiVisibility(
@@ -132,7 +145,6 @@ public class ViewRedditGalleryVideoFragment extends Fragment {
                                     | View.SYSTEM_UI_FLAG_FULLSCREEN
                                     | View.SYSTEM_UI_FLAG_IMMERSIVE);
                     activity.setActionBarHidden(true);
-                    binding.getBottomAppBar().setVisibility(View.GONE);
                     break;
                 case View.VISIBLE:
                     activity.getWindow().getDecorView().setSystemUiVisibility(
@@ -140,7 +152,6 @@ public class ViewRedditGalleryVideoFragment extends Fragment {
                                     | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                                     | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
                     activity.setActionBarHidden(false);
-                    binding.getBottomAppBar().setVisibility(View.VISIBLE);
             }
         });
 
@@ -176,7 +187,8 @@ public class ViewRedditGalleryVideoFragment extends Fragment {
         binding.getTitleTextView().setText(getString(R.string.view_reddit_gallery_activity_video_label,
                 getArguments().getInt(EXTRA_INDEX) + 1, getArguments().getInt(EXTRA_MEDIA_COUNT)));
 
-        binding.getBottomAppBar().setVisibility(View.VISIBLE);
+        applyChromeVisibility(activity.isActionBarHidden());
+        applyingChrome = false;
         binding.getDownloadButton().setOnClickListener(view -> {
             if (isDownloading) {
                 return;
@@ -194,6 +206,8 @@ public class ViewRedditGalleryVideoFragment extends Fragment {
         binding.getDownloadAllButton().setOnClickListener(view -> activity.downloadAllGalleryMedia());
 
         viewGalleryViewModel = new ViewModelProvider(requireActivity()).get(ViewGalleryViewModel.class);
+        viewGalleryViewModel.getChromeHidden().observe(getViewLifecycleOwner(), hidden ->
+                applyChromeVisibility(Boolean.TRUE.equals(hidden)));
         viewGalleryViewModel.getInsets().observe(getViewLifecycleOwner(), insets -> {
             ViewGroup.LayoutParams lp = binding.getController().getLayoutParams();
             if (lp instanceof ViewGroup.MarginLayoutParams) {
@@ -466,8 +480,28 @@ public class ViewRedditGalleryVideoFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
+        applyChromeVisibility(activity.isActionBarHidden());
         if (wasPlaying) {
             player.setPlayWhenReady(true);
+        }
+    }
+
+    private void applyChromeVisibility(boolean hidden) {
+        if (binding == null) {
+            return;
+        }
+        boolean previousApplyingChrome = applyingChrome;
+        applyingChrome = true;
+        try {
+            binding.getBottomAppBar().setVisibility(hidden ? View.GONE : View.VISIBLE);
+            binding.getPlayerView().setControllerAutoShow(!hidden);
+            if (hidden) {
+                binding.getPlayerView().hideController();
+            } else {
+                binding.getPlayerView().showController();
+            }
+        } finally {
+            applyingChrome = previousApplyingChrome;
         }
     }
 

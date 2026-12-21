@@ -687,11 +687,19 @@ public class ViewImgurMediaActivity extends AppCompatActivity
     }
 
     public boolean isActionBarHidden() {
+        // The view model survives rotation; the field does not. Prefer the shared value so a
+        // recreated screen still knows the user had hidden the options.
+        if (viewGalleryViewModel != null) {
+            return viewGalleryViewModel.isChromeHidden();
+        }
         return isActionBarHidden;
     }
 
     public void setActionBarHidden(boolean isActionBarHidden) {
         this.isActionBarHidden = isActionBarHidden;
+        if (viewGalleryViewModel != null) {
+            viewGalleryViewModel.setChromeHidden(isActionBarHidden);
+        }
     }
 
     private class SectionsPagerAdapter extends FragmentStatePagerAdapter {

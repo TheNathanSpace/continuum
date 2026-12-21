@@ -182,7 +182,6 @@ public class ViewImgurImageFragment extends Fragment {
                                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
                 activity.setActionBarHidden(false);
-                binding.bottomNavigationViewImgurImageFragment.setVisibility(View.VISIBLE);
             } else {
                 activity.getWindow().getDecorView().setSystemUiVisibility(
                         View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -192,7 +191,6 @@ public class ViewImgurImageFragment extends Fragment {
                                 | View.SYSTEM_UI_FLAG_FULLSCREEN
                                 | View.SYSTEM_UI_FLAG_IMMERSIVE);
                 activity.setActionBarHidden(true);
-                binding.bottomNavigationViewImgurImageFragment.setVisibility(View.GONE);
             }
         });
 
@@ -202,7 +200,7 @@ public class ViewImgurImageFragment extends Fragment {
             loadImage();
         });
 
-        binding.bottomNavigationViewImgurImageFragment.setVisibility(View.VISIBLE);
+        applyChromeVisibility(activity.isActionBarHidden());
         binding.titleTextViewViewImgurImageFragment.setText(getString(R.string.view_imgur_media_activity_image_label,
                 getArguments().getInt(EXTRA_INDEX) + 1, getArguments().getInt(EXTRA_MEDIA_COUNT)));
         binding.downloadImageViewViewImgurImageFragment.setOnClickListener(view -> {
@@ -229,6 +227,10 @@ public class ViewImgurImageFragment extends Fragment {
                 view -> activity.downloadAllImgurAlbumMedia());
 
         viewGalleryViewModel = new ViewModelProvider(requireActivity()).get(ViewGalleryViewModel.class);
+        // Other pages in this album share the hidden state. Without this, swiping away from a
+        // page whose options were hidden brings the next page up with its bar showing.
+        viewGalleryViewModel.getChromeHidden().observe(getViewLifecycleOwner(), hidden ->
+                applyChromeVisibility(Boolean.TRUE.equals(hidden)));
         viewGalleryViewModel.getInsets().observe(getViewLifecycleOwner(), insets -> {
             ViewGroup.LayoutParams lp = binding.bottomNavigationViewImgurImageFragment.getLayoutParams();
             if (lp instanceof ViewGroup.MarginLayoutParams) {
@@ -297,6 +299,13 @@ public class ViewImgurImageFragment extends Fragment {
         // Rotation is re-applied from the image-loaded callback, which is the first moment the
         // subsampling view exists to carry it.
         binding.imageViewViewImgurImageFragment.showImage(Uri.parse(imgurMedia.getLink()));
+    }
+
+    private void applyChromeVisibility(boolean hidden) {
+        if (binding == null) {
+            return;
+        }
+        binding.bottomNavigationViewImgurImageFragment.setVisibility(hidden ? View.GONE : View.VISIBLE);
     }
 
     @Override
@@ -499,6 +508,26 @@ public class ViewImgurImageFragment extends Fragment {
     public void onAttach(@NonNull Context context) {
         super.onAttach(context);
         activity = (ViewImgurMediaActivity) context;
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (activity.isActionBarHidden()) {
+            activity.getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_IMMERSIVE);
+        } else {
+            activity.getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        }
+        applyChromeVisibility(activity.isActionBarHidden());
     }
 
     @Override
