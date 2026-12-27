@@ -35,6 +35,7 @@ jobs:
         id: resolve
         env:
           INPUT_REF: ${{ inputs.upstream_ref || '' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git remote add upstream https://github.com/cygnusx-1-org/continuum.git
           git fetch upstream --tags --prune
@@ -42,9 +43,12 @@ jobs:
           if [ -n "$INPUT_REF" ]; then
             TARGET_REF="$INPUT_REF"
           else
-            TARGET_REF="$(curl -fsSL -H 'Accept: application/vnd.github+json' \
-              https://api.github.com/repos/cygnusx-1-org/continuum/releases/latest \
-              | python3 -c 'import sys, json; print(json.load(sys.stdin)["tag_name"])')"
+            # Authenticated lookup: unauthenticated GitHub API calls from Actions
+            # runners share a low rate limit and intermittently return 403.
+            TARGET_REF="$(gh api \
+              -H 'Accept: application/vnd.github+json' \
+              repos/cygnusx-1-org/continuum/releases/latest \
+              --jq .tag_name)"
           fi
 
           if [ -z "$TARGET_REF" ]; then
